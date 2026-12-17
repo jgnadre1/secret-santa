@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Secret Santa</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <h1>🎄 Secret Santa</h1>
+      <p class="sub">A blind draw among friends. Everyone gets a private link, nobody sees who drew whom.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h2>Create your event</h2>
+      <form id="createForm" autocomplete="off">
+        <label for="title">Event title</label>
+        <input id="title" type="text" maxlength="80" required placeholder="Christmas Gifts 2026">
+
+        <div class="row">
+          <div>
+            <label for="budget">Budget <span class="opt">(optional)</span></label>
+            <input id="budget" type="text" maxlength="40" placeholder="€20">
+          </div>
+        </div>
+
+        <label for="message">Message or date <span class="opt">(optional)</span></label>
+        <textarea id="message" maxlength="500" placeholder="Gift exchange on Dec 24 at Sam's place!"></textarea>
+
+        <h3>You, the organizer</h3>
+        <p class="hint">You take part in the draw like everyone else and get your own personal link. The admin page never shows who drew whom.</p>
+        <label for="orgName">Your name</label>
+        <input id="orgName" type="text" maxlength="60" required>
+        <div class="row">
+          <div><label for="orgEmail">Email <span class="opt">(optional)</span></label><input id="orgEmail" type="email" maxlength="120"></div>
+          <div><label for="orgPhone">Phone <span class="opt">(optional)</span></label><input id="orgPhone" type="tel" maxlength="30"></div>
+        </div>
+
+        <div id="codeBox" hidden>
+          <label for="code">Access code</label>
+          <input id="code" type="password" autocomplete="off">
+        </div>
+
+        <div class="spacer"></div>
+        <button class="btn block" type="submit" id="createBtn">Create event 🎁</button>
+      </form>
+    </section>
+
+    <section class="card" id="mine" hidden>
+      <h2>Your events on this device</h2>
+      <div id="mineList"></div>
+      <p class="hint">Each link is the secret key to its admin page – keep it private.</p>
+    </section>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/home.js"></script>
+</body>
+</html>

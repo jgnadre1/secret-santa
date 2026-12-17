@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:title" content="🎅 Your Secret Santa draw">
+  <meta property="og:description" content="Open your private link to draw your Secret Santa name.">
+  <title>Secret Santa</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar"><div class="wrap narrow"><h1 id="evTitle">🎄 Secret Santa</h1></div></header>
+
+  <main class="wrap narrow">
+    <div id="loading" class="card center"><p>Loading…</p><noscript><p>Please enable JavaScript to use this page.</p></noscript></div>
+
+    <div id="invalid" class="card center" hidden>
+      <div class="hero-emoji">🦌</div>
+      <h2>This link doesn't work</h2>
+      <p>It may have been copied incompletely or replaced by a newer one. Please ask your organizer to send you your personal link again.</p>
+    </div>
+
+    <div id="ready" class="card center" hidden>
+      <div class="hero-emoji">🎅</div>
+      <h2 id="hi"></h2>
+      <div class="meta" id="meta" hidden></div>
+      <button class="btn big" id="drawBtn" type="button">Draw my name</button>
+      <p class="hint" id="drawNote">One draw only – your result is saved and nobody else can see it.</p>
+    </div>
+
+    <div id="result" class="card center" hidden>
+      <h2 id="resultHead">Your Secret Santa match</h2>
+      <div class="meta" id="meta2" hidden></div>
+      <button class="flip" id="flip" type="button" aria-label="Tap to reveal your match">
+        <div class="flip-inner">
+          <div class="face front"><div class="q">🎁</div><div>Tap to reveal</div></div>
+          <div class="face back"><div class="label">You are the Secret Santa of</div><div class="who" id="who"></div></div>
+        </div>
+      </button>
+      <p class="hint" id="shh">Shh! Keep it a secret until gift day 🤫</p>
+      <label class="check" id="boughtBox"><input type="checkbox" id="bought"> I've bought the gift 🎁</label>
+    </div>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/participant.js"></script>
+</body>
+</html>

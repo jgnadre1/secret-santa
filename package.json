@@ -1,0 +1,19 @@
+{
+  "name": "secret-santa",
+  "version": "1.0.0",
+  "description": "Blind-draw Secret Santa web app: private links, server-enforced rules, Postgres (Neon) + Render.",
+  "main": "server/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "pg": "^8.23.1"
+  }
+}

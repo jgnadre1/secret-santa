@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Organizer · Secret Santa</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <h1 id="evTitle">🎄 Organizer</h1>
+      <p class="sub">Admin page – keep this link private</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="loading" class="card center"><p>Loading…</p><noscript><p>Please enable JavaScript to use this page.</p></noscript></div>
+
+    <div id="invalid" class="card center" hidden>
+      <div class="hero-emoji">🦌</div>
+      <h2>This admin link doesn't work</h2>
+      <p>Check that it was copied completely. If the event was deleted, it's gone for good.</p>
+      <a class="btn" href="/">Create a new event</a>
+    </div>
+
+    <div id="content" hidden>
+      <div id="newBanner"></div>
+      <div id="banners"></div>
+
+      <section class="card">
+        <h2>Draw progress</h2>
+        <p><span class="big-number" id="progressNum">0/0</span> <span class="hint">have drawn their name</span></p>
+        <div class="progress" role="progressbar" aria-label="Draw progress"><div class="bar" id="bar"></div></div>
+        <p class="hint mt">Results are never shown here – you stay as surprised as everyone else. You draw with your own personal link below.</p>
+      </section>
+
+      <section class="card" id="mineCard" hidden>
+        <h2>🎅 Your own link (you're playing too)</h2>
+        <div id="mine"></div>
+      </section>
+
+      <section class="card">
+        <h2>1 · Participants</h2>
+        <p class="hint" id="lockNote"></p>
+        <div id="people"></div>
+
+        <details id="addBox">
+          <summary>Add someone</summary>
+          <form id="addForm" autocomplete="off">
+            <label for="addName">Name</label>
+            <input id="addName" type="text" maxlength="60" required>
+            <p class="hint">Two people with the same name? Add a suffix, like "Alex R.".</p>
+            <div class="row">
+              <div><label for="addEmail">Email <span class="opt">(optional)</span></label><input id="addEmail" type="email" maxlength="120"></div>
+              <div><label for="addPhone">Phone <span class="opt">(optional)</span></label><input id="addPhone" type="tel" maxlength="30"></div>
+            </div>
+            <div class="actions"><button class="btn green" type="submit">Add</button></div>
+          </form>
+        </details>
+
+        <details id="csvBox">
+          <summary>Import from a CSV file</summary>
+          <p class="hint mt">Columns: <strong>name</strong> (required), email, phone. A header row is optional – a single column of names works too. Commas or semicolons, UTF-8. Max 1 MB and 200 participants.</p>
+          <p><a href="/template.csv" download>Download CSV template</a></p>
+          <input id="csvFile" type="file" accept=".csv,.txt,text/csv,text/plain">
+          <div id="csvPreview" hidden>
+            <h3>Preview</h3>
+            <p id="csvSummary"></p>
+            <div class="tablewrap"><table id="csvTable"></table></div>
+            <div class="actions">
+              <button class="btn green" id="csvConfirm" type="button">Import</button>
+              <button class="btn ghost" id="csvDropBad" type="button">Remove skipped rows</button>
+              <button class="btn ghost" id="csvCancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>2 · Exclusions <span class="opt hint">(optional)</span></h2>
+        <p class="hint">People who must not draw each other, like couples. Works in both directions.</p>
+        <div id="exclList"></div>
+        <form id="exclForm" class="row mt">
+          <select id="exA" aria-label="First person"></select>
+          <select id="exB" aria-label="Second person"></select>
+          <button class="btn green" type="submit" id="exAdd">Exclude pair</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>3 · Links</h2>
+        <p class="hint" id="linksHint"></p>
+        <div class="actions">
+          <button class="btn" id="genBtn" type="button">Generate links</button>
+          <a class="btn ghost" id="exportBtn" href="#" hidden>Export links as CSV</a>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Event details</h2>
+        <form id="eventForm" autocomplete="off">
+          <label for="evT">Title</label><input id="evT" type="text" maxlength="80" required>
+          <label for="evB">Budget <span class="opt">(optional)</span></label><input id="evB" type="text" maxlength="40">
+          <label for="evM">Message or date <span class="opt">(optional)</span></label><textarea id="evM" maxlength="500"></textarea>
+          <div class="actions"><button class="btn green" type="submit">Save details</button></div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Your admin link</h2>
+        <p class="hint">Anyone with this link can manage the event. Bookmark it – there's no password to recover.</p>
+        <div class="linkbox"><code id="adminUrl"></code><button class="btn small" id="copyAdmin" type="button">Copy</button></div>
+      </section>
+
+      <section class="card danger">
+        <h2>Delete this event</h2>
+        <p class="hint">Permanently removes the event, all participants and results. Cannot be undone.</p>
+        <button class="btn danger" id="deleteBtn" type="button">Delete event and all data</button>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="editDlg">
+    <form id="editForm" method="dialog" autocomplete="off">
+      <h2>Edit participant</h2>
+      <label for="edName">Name</label><input id="edName" type="text" maxlength="60" required>
+      <label for="edEmail">Email <span class="opt">(optional)</span></label><input id="edEmail" type="email" maxlength="120">
+      <label for="edPhone">Phone <span class="opt">(optional)</span></label><input id="edPhone" type="tel" maxlength="30">
+      <div class="actions">
+        <button class="btn green" type="submit" id="edSave" value="save">Save</button>
+        <button class="btn ghost" type="button" id="edCancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

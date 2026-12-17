@@ -1,0 +1,17 @@
+# Optional: Render "Blueprint". You can also create the service by hand in the Render dashboard
+# (Build: npm install, Start: npm start, Instance type: Free).
+services:
+  - type: web
+    name: secret-santa
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL      # your Neon connection string
+        sync: false
+      - key: CREATE_CODE       # optional: access code needed to create an event
+        sync: false
