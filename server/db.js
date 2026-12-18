@@ -8,14 +8,16 @@ const { Pool } = require('pg');
 //  - exclusions are stored once per pair (a_id < b_id)
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS events (
-  id              SERIAL PRIMARY KEY,
-  title           TEXT NOT NULL,
-  budget          TEXT,
-  message         TEXT,
-  admin_token     TEXT NOT NULL UNIQUE,
-  links_generated BOOLEAN NOT NULL DEFAULT false,
-  assignment_done BOOLEAN NOT NULL DEFAULT false,   -- true once the first draw has started (list is locked)
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  id                 SERIAL PRIMARY KEY,
+  title              TEXT NOT NULL,
+  message            TEXT,
+  admin_token        TEXT NOT NULL UNIQUE,
+  admin_hash         TEXT,                                  -- salted scrypt hash of the admin password
+  admin_fails        INTEGER NOT NULL DEFAULT 0,
+  admin_locked_until TIMESTAMPTZ,
+  links_generated    BOOLEAN NOT NULL DEFAULT false,
+  assignment_done    BOOLEAN NOT NULL DEFAULT false,        -- true once the first draw has started (list is locked)
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS participants (
@@ -23,13 +25,14 @@ CREATE TABLE IF NOT EXISTS participants (
   event_id                INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   name                    TEXT NOT NULL,
   name_key                TEXT NOT NULL,
-  email                   TEXT,
-  phone                   TEXT,
   token                   TEXT UNIQUE,
   is_organizer            BOOLEAN NOT NULL DEFAULT false,
   has_drawn               BOOLEAN NOT NULL DEFAULT false,
   assigned_participant_id INTEGER REFERENCES participants(id) ON DELETE SET NULL,
-  gift_bought             BOOLEAN NOT NULL DEFAULT false,
+  code_hash               TEXT,                             -- salted scrypt hash of the participant's secret code
+  code_fails              INTEGER NOT NULL DEFAULT 0,
+  code_locked_until       TIMESTAMPTZ,
+  code_was_reset          BOOLEAN NOT NULL DEFAULT false,
   drawn_at                TIMESTAMPTZ,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (event_id, name_key),
@@ -48,7 +51,34 @@ CREATE TABLE IF NOT EXISTS exclusions (
   UNIQUE (event_id, a_id, b_id),
   CHECK (a_id < b_id)
 );
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,                              -- SHA-256 of the session token
+  event_id   INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_admin_sessions_event ON admin_sessions(event_id);
 `;
+
+// Upgrades a database created by the first version (idempotent, keeps all data):
+// drops the removed columns (budget, email, phone, gift_bought) and adds the new ones.
+// Each step is only executed when it is actually needed: even "ADD COLUMN IF NOT EXISTS" takes an
+// exclusive table lock, which must never happen on every restart while another instance is serving people.
+const TABLES = ['events', 'participants', 'exclusions', 'admin_sessions'];
+const UPGRADE_STEPS = [
+  { table: 'events', column: 'budget', drop: true },
+  { table: 'events', column: 'admin_hash', sql: 'TEXT' },
+  { table: 'events', column: 'admin_fails', sql: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'events', column: 'admin_locked_until', sql: 'TIMESTAMPTZ' },
+  { table: 'participants', column: 'email', drop: true },
+  { table: 'participants', column: 'phone', drop: true },
+  { table: 'participants', column: 'gift_bought', drop: true },
+  { table: 'participants', column: 'code_hash', sql: 'TEXT' },
+  { table: 'participants', column: 'code_fails', sql: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'participants', column: 'code_locked_until', sql: 'TIMESTAMPTZ' },
+  { table: 'participants', column: 'code_was_reset', sql: 'BOOLEAN NOT NULL DEFAULT false' },
+];
 
 const CONN_CODES = new Set([
   'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN',
@@ -143,8 +173,20 @@ function createDb(opts = {}) {
           try { await admin.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`); } finally { await admin.end(); }
         }
         await tx(async (c) => {
+          await c.query("SET LOCAL lock_timeout = '15s'");
           await c.query('SELECT pg_advisory_xact_lock(727274)');
-          await c.query(SCHEMA_SQL);
+          const have = (await c.query(
+            `SELECT table_name t, column_name c FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = ANY($1)`, [TABLES])).rows;
+          const tables = new Set(have.map((r) => r.t));
+          const cols = new Set(have.map((r) => r.t + '.' + r.c));
+          const missingTable = TABLES.some((t) => !tables.has(t));
+          if (missingTable) await c.query(SCHEMA_SQL); // creates what is missing (a fresh database, or the new sessions table)
+          for (const st of UPGRADE_STEPS) {
+            const exists = cols.has(st.table + '.' + st.column) || (missingTable && !tables.has(st.table));
+            if (st.drop && cols.has(st.table + '.' + st.column)) await c.query(`ALTER TABLE ${st.table} DROP COLUMN ${st.column}`);
+            if (!st.drop && !exists) await c.query(`ALTER TABLE ${st.table} ADD COLUMN ${st.column} ${st.sql}`);
+          }
         });
         return;
       } catch (e) {

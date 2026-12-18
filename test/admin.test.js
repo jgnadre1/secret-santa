@@ -7,7 +7,7 @@ let srv;
 before(async () => { srv = await startServer(); });
 after(async () => { await srv.close(); });
 
-const post = (ev, p, body) => call(srv.url, 'POST', ev.adminApi + p, body);
+const post = (ev, p, body) => ev.admin('POST', p, body);
 
 // ---------------- locking, reset link, delete ----------------
 test('after the first draw the list is locked (add / edit / remove / import / exclusions)', async () => {
@@ -15,8 +15,8 @@ test('after the first draw the list is locked (add / edit / remove / import / ex
   const people = await ev.people();
   await ev.draw(people.Bea.token);
   assert.equal((await post(ev, '/participants', { name: 'Late' })).status, 409);
-  assert.equal((await call(srv.url, 'PATCH', `${ev.adminApi}/participants/${people.Cy.id}`, { name: 'Cyril' })).status, 409);
-  assert.equal((await call(srv.url, 'DELETE', `${ev.adminApi}/participants/${people.Cy.id}`)).status, 409);
+  assert.equal((await ev.admin('PATCH', `/participants/${people.Cy.id}`, { name: 'Cyril' })).status, 409);
+  assert.equal((await ev.admin('DELETE', `/participants/${people.Cy.id}`)).status, 409);
   assert.equal((await post(ev, '/csv/import', { rows: [{ name: 'Late2' }] })).status, 409);
   assert.equal((await post(ev, '/exclusions', { a: people.Cy.id, b: people.Di.id })).status, 409);
   const s = await ev.state();
@@ -35,7 +35,10 @@ test('reset link: old token dies, new token shows the very same result, never re
   assert.equal((await ev.view(before.Bea.token)).status, 404);
   assert.equal((await ev.draw(before.Bea.token)).status, 404);
   const view = await ev.view(after.Bea.token);
-  assert.equal(view.json.result, first.json.result);
+  assert.equal(view.json.hasDrawn, true);
+  assert.equal(view.json.hasCode, true, 'the secret code survives a link reset');
+  assert.equal((await ev.unlock(after.Bea.token)).json.result, first.json.result);
+  assert.equal((await ev.unlock(after.Bea.token, 'wrong-code')).status, 403);
   const again = await ev.draw(after.Bea.token);
   assert.equal(again.json.result, first.json.result);
   assert.equal(again.json.already, true);
@@ -52,9 +55,9 @@ test('delete event removes all its data and invalidates every link', async () =>
   await ev.draw(people.Bea.token);
   await post(ev, '/exclusions', { a: people.Org.id, b: people.Bea.id }).catch(() => {});
   const eventId = (await srv.db.query('SELECT event_id e FROM participants WHERE id = $1', [people.Org.id])).rows[0].e;
-  const del = await call(srv.url, 'DELETE', ev.adminApi + '/event');
+  const del = await ev.admin('DELETE', '/event');
   assert.equal(del.status, 200);
-  assert.equal((await call(srv.url, 'GET', ev.adminApi + '/')).status, 404);
+  assert.equal((await ev.admin('GET', '/')).status, 404);
   assert.equal((await ev.view(people.Bea.token)).status, 404);
   for (const t of ['events WHERE id', 'participants WHERE event_id', 'exclusions WHERE event_id']) {
     assert.equal((await srv.db.query(`SELECT COUNT(*)::int n FROM ${t} = $1`, [eventId])).rows[0].n, 0, t);
@@ -62,13 +65,18 @@ test('delete event removes all its data and invalidates every link', async () =>
 });
 
 test('event creation validates input; an optional access code can protect the server', async () => {
-  assert.equal((await call(srv.url, 'POST', '/api/events', { title: '', organizerName: 'A' })).status, 400);
-  assert.equal((await call(srv.url, 'POST', '/api/events', { title: 'X', organizerName: '  ' })).status, 400);
+  const ok = { title: 'X', organizerName: 'A', adminPassword: 'abcdef' };
+  assert.equal((await call(srv.url, 'POST', '/api/events', { ...ok, title: '' })).status, 400);
+  assert.equal((await call(srv.url, 'POST', '/api/events', { ...ok, organizerName: '  ' })).status, 400);
+  const weak = await call(srv.url, 'POST', '/api/events', { ...ok, adminPassword: 'abc' });
+  assert.equal(weak.status, 400);
+  assert.equal(weak.json.error, 'bad_password');
+  assert.equal((await call(srv.url, 'POST', '/api/events', { title: 'X', organizerName: 'A' })).status, 400, 'admin password is mandatory');
   const guarded = await startServer({ createCode: 'ho-ho-ho' });
   try {
-    assert.equal((await call(guarded.url, 'POST', '/api/events', { title: 'X', organizerName: 'A' })).status, 403);
-    assert.equal((await call(guarded.url, 'POST', '/api/events', { title: 'X', organizerName: 'A', code: 'nope' })).status, 403);
-    assert.equal((await call(guarded.url, 'POST', '/api/events', { title: 'X', organizerName: 'A', code: 'ho-ho-ho' })).status, 201);
+    assert.equal((await call(guarded.url, 'POST', '/api/events', ok)).status, 403);
+    assert.equal((await call(guarded.url, 'POST', '/api/events', { ...ok, code: 'nope' })).status, 403);
+    assert.equal((await call(guarded.url, 'POST', '/api/events', { ...ok, code: 'ho-ho-ho' })).status, 201);
     assert.equal((await call(guarded.url, 'GET', '/api/config')).json.requiresCode, true);
   } finally { await guarded.close(); }
 });
@@ -83,10 +91,10 @@ test('manual add: names are unique (case-insensitive, accents, whitespace); orga
   }
   assert.equal((await post(ev, '/participants', { name: 'Alex R.' })).status, 201);
   const people = await ev.people();
-  assert.equal((await call(srv.url, 'PATCH', `${ev.adminApi}/participants/${people['Alex R.'].id}`, { name: 'org' })).status, 409);
-  assert.equal((await call(srv.url, 'PATCH', `${ev.adminApi}/participants/${people['Alex R.'].id}`, { name: 'Alex Rey', email: 'a@b.co' })).status, 200);
-  assert.equal((await call(srv.url, 'DELETE', `${ev.adminApi}/participants/${people.Org.id}`)).status, 400);
-  assert.equal((await call(srv.url, 'DELETE', `${ev.adminApi}/participants/${people.Alex.id}`)).status, 200);
+  assert.equal((await ev.admin('PATCH', `/participants/${people['Alex R.'].id}`, { name: 'org' })).status, 409);
+  assert.equal((await ev.admin('PATCH', `/participants/${people['Alex R.'].id}`, { name: 'Alex Rey' })).status, 200);
+  assert.equal((await ev.admin('DELETE', `/participants/${people.Org.id}`)).status, 400);
+  assert.equal((await ev.admin('DELETE', `/participants/${people.Alex.id}`)).status, 200);
   assert.equal((await post(ev, '/participants', { name: '😀 Zoë' })).status, 201);
 });
 
@@ -100,16 +108,16 @@ test('participants added after links were generated get a link immediately', asy
 
 test('export links as CSV: BOM, name+link, formula-injection guarded', async () => {
   const ev = await makeEvent(srv, ['Org', '=HYPERLINK("x")', 'José'], {});
-  const r = await call(srv.url, 'GET', ev.adminApi + '/links.csv');
+  const r = await ev.admin('GET', '/links.csv');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-disposition'), /attachment/);
-  const raw = Buffer.from(await (await fetch(srv.url + ev.adminApi + '/links.csv')).arrayBuffer());
+  const raw = Buffer.from(await (await fetch(srv.url + ev.adminApi + '/links.csv', { headers: { Cookie: ev.cookie } })).arrayBuffer());
   assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'UTF-8 BOM so Excel shows accents');
   assert.ok(r.text.startsWith('name,link\r\n'));
   assert.match(r.text, /José,http:\/\/127\.0\.0\.1:\d+\/p\/[A-Za-z0-9_-]{32}/);
   assert.match(r.text, /"'=HYPERLINK/);
   const noLinks = await makeEvent(srv, ['Org', 'B', 'C'], { generate: false });
-  assert.equal((await call(srv.url, 'GET', noLinks.adminApi + '/links.csv')).status, 409);
+  assert.equal((await noLinks.admin('GET', '/links.csv')).status, 409);
 });
 
 // ---------------- exclusions ----------------
@@ -150,7 +158,7 @@ test('removing a participant can make exclusions infeasible: organizer sees an e
   const ev = await makeEvent(srv, ['A', 'B', 'C', 'D'], { generate: false });
   const p = await ev.people();
   await post(ev, '/exclusions', { a: p.A.id, b: p.B.id });
-  await call(srv.url, 'DELETE', `${ev.adminApi}/participants/${p.D.id}`);
+  await ev.admin('DELETE', `/participants/${p.D.id}`);
   const s = await ev.state();
   assert.equal(s.readiness.ok, false);
   assert.equal(s.readiness.code, 'impossible');
@@ -161,15 +169,15 @@ test('removing a participant can make exclusions infeasible: organizer sees an e
 const preview = (ev, text) => post(ev, '/csv/preview', { text });
 const statuses = (r) => r.json.rows.map((x) => `${x.name || '∅'}:${x.status}`);
 
-test('CSV: semicolons + accents + emojis + BOM + header', async () => {
+test('CSV: semicolons + accents + emojis + BOM + header; extra columns (email, phone) are ignored and never kept', async () => {
   const ev = await makeEvent(srv, ['Org'], { generate: false });
   const r = await preview(ev, '\ufeffName;Email;Phone\r\nJosé Ñandú;jose@example.fr;+34600111222\r\nZoë 🎅;;\r\n李雷;;\r\n');
   assert.equal(r.status, 200);
   assert.equal(r.json.delimiter, ';');
   assert.equal(r.json.hasHeader, true);
   assert.deepEqual(statuses(r), ['José Ñandú:ok', 'Zoë 🎅:ok', '李雷:ok']);
-  assert.equal(r.json.rows[0].email, 'jose@example.fr');
-  assert.equal(r.json.rows[0].phone, '+34600111222');
+  assert.ok(!r.text.includes('jose@example.fr') && !r.text.includes('+34600111222'), 'contact data is dropped');
+  assert.deepEqual(Object.keys(r.json.rows[0]).sort(), ['issues', 'name', 'row', 'status']);
 });
 
 test('CSV: duplicates (case-insensitive, trimmed, accent-normalised) and clash with existing people', async () => {
@@ -195,21 +203,18 @@ test('CSV: header-less single column of names, and header aliases / column order
   assert.deepEqual(statuses(r), ['Ann:ok', 'Bob:ok', 'Cy:ok']);
   r = await preview(ev, 'Phone,E-mail,Nom\n+33600000000,d@e.fr,Dédé\n');
   assert.deepEqual(statuses(r), ['Dédé:ok']);
-  assert.equal(r.json.rows[0].email, 'd@e.fr');
   r = await preview(ev, 'Ann;ann@x.com\nBob;bob@x.com');
   assert.equal(r.json.hasHeader, false);
-  assert.equal(r.json.rows[1].email, 'bob@x.com');
+  assert.deepEqual(statuses(r), ['Ann:ok', 'Bob:ok']);
   r = await preview(ev, 'email,phone\na@b.co,123456\n');
   assert.equal(r.status, 400);
   assert.equal(r.json.error, 'no_name_column');
 });
 
-test('CSV: quoted fields, embedded delimiters/quotes, CR-only line endings, invalid contacts only warn', async () => {
+test('CSV: quoted fields, embedded delimiters/quotes, CR-only line endings', async () => {
   const ev = await makeEvent(srv, ['Org'], { generate: false });
   let r = await preview(ev, 'name,email\n"Doe, Jane",jane@x.com\n"The ""Boss"" Lee",not-an-email\n');
   assert.deepEqual(statuses(r), ['Doe, Jane:ok', 'The "Boss" Lee:ok']);
-  assert.equal(r.json.rows[1].email, '');
-  assert.equal(r.json.rows[1].issues[0].level, 'warn');
   r = await preview(ev, 'Ann\rBob\rCy');
   assert.equal(r.json.rows.length, 3);
 });
@@ -231,14 +236,9 @@ test('CSV: size limit (1 MB) and participant limit (200)', async () => {
 
 test('CSV: preview -> fix a row -> remove a row -> confirm imports only the valid rows', async () => {
   const ev = await makeEvent(srv, ['Org'], { generate: false });
-  const r = await preview(ev, 'name,email\nAnn,ann@x.com\nann,\n,\nBob,\n');
+  const r = await preview(ev, 'name\nAnn\nann\n\nBob\n');
   assert.deepEqual(statuses(r), ['Ann:ok', 'ann:skip', '∅:skip', 'Bob:ok']);
-  // organizer fixes the duplicate with a suffix, drops the empty row
-  const rows = [
-    { name: 'Ann', email: 'ann@x.com', phone: '' },
-    { name: 'Ann R.', email: '', phone: '' },
-    { name: 'Bob', email: '', phone: '' },
-  ];
+  const rows = [{ name: 'Ann' }, { name: 'Ann R.' }, { name: 'Bob' }];
   const v = await post(ev, '/csv/validate', { rows });
   assert.ok(v.json.rows.every((x) => x.status === 'ok'));
   // server re-validates on import even if the client lies
@@ -247,13 +247,13 @@ test('CSV: preview -> fix a row -> remove a row -> confirm imports only the vali
   assert.equal(imp.json.imported, 3);
   assert.equal(imp.json.skipped, 2);
   assert.deepEqual(imp.json.state.participants.map((p) => p.name).sort(), ['Ann', 'Ann R.', 'Bob', 'Org']);
-  assert.equal(imp.json.state.participants.find((p) => p.name === 'Ann').email, 'ann@x.com');
 });
 
-test('CSV template is downloadable and itself imports cleanly', async () => {
+test('CSV template is name-only, downloadable and itself imports cleanly', async () => {
   const t = await call(srv.url, 'GET', '/template.csv');
   assert.equal(t.status, 200);
   assert.match(t.headers.get('content-disposition'), /participants-template\.csv/);
+  assert.ok(!/email|phone/i.test(t.text));
   const ev = await makeEvent(srv, ['Org'], { generate: false });
   const r = await preview(ev, t.text);
   assert.ok(r.json.rows.length >= 3);

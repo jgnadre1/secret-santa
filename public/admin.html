@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="wrap">
       <h1 id="evTitle">🎄 Organizer</h1>
-      <p class="sub">Admin page – keep this link private</p>
+      <p class="sub">Admin page</p>
     </div>
   </header>
 
@@ -27,7 +27,34 @@
       <a class="btn" href="/">Create a new event</a>
     </div>
 
+    <!-- Admin password screen (shows nothing about the event) -->
+    <div id="gate" class="card" hidden>
+      <h2 class="center">🔐 Organizer access</h2>
+      <form id="loginForm" autocomplete="off">
+        <label for="loginPw">Admin password</label>
+        <input id="loginPw" type="password" maxlength="200" required autocomplete="current-password">
+        <label class="check left"><input type="checkbox" id="showLoginPw"> Show password</label>
+        <button class="btn block mt" type="submit" id="loginBtn">Open admin page</button>
+        <p class="errtext" id="loginErr" role="alert"></p>
+      </form>
+    </div>
+
+    <!-- Events created before admin passwords existed: choose one -->
+    <div id="setup" class="card" hidden>
+      <h2 class="center">🔑 Choose an admin password</h2>
+      <p class="hint">This event has no admin password yet. Choose one now (at least 6 characters). It cannot be recovered if you forget it.</p>
+      <form id="setupForm" autocomplete="off">
+        <label for="setupPw">New admin password</label>
+        <input id="setupPw" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
+        <label for="setupPw2">Type it again</label>
+        <input id="setupPw2" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
+        <button class="btn block mt" type="submit" id="setupBtn">Save and open admin page</button>
+        <p class="errtext" id="setupErr" role="alert"></p>
+      </form>
+    </div>
+
     <div id="content" hidden>
+      <div class="meta msg" id="eventMsg" hidden></div>
       <div id="newBanner"></div>
       <div id="banners"></div>
 
@@ -54,17 +81,13 @@
             <label for="addName">Name</label>
             <input id="addName" type="text" maxlength="60" required>
             <p class="hint">Two people with the same name? Add a suffix, like "Alex R.".</p>
-            <div class="row">
-              <div><label for="addEmail">Email <span class="opt">(optional)</span></label><input id="addEmail" type="email" maxlength="120"></div>
-              <div><label for="addPhone">Phone <span class="opt">(optional)</span></label><input id="addPhone" type="tel" maxlength="30"></div>
-            </div>
             <div class="actions"><button class="btn green" type="submit">Add</button></div>
           </form>
         </details>
 
         <details id="csvBox">
           <summary>Import from a CSV file</summary>
-          <p class="hint mt">Columns: <strong>name</strong> (required), email, phone. A header row is optional – a single column of names works too. Commas or semicolons, UTF-8. Max 1 MB and 200 participants.</p>
+          <p class="hint mt">One <strong>name</strong> per row. A header row ("name") is optional; other columns are ignored. Commas or semicolons, UTF-8. Max 1 MB and 200 participants.</p>
           <p><a href="/template.csv" download>Download CSV template</a></p>
           <input id="csvFile" type="file" accept=".csv,.txt,text/csv,text/plain">
           <div id="csvPreview" hidden>
@@ -98,22 +121,32 @@
           <button class="btn" id="genBtn" type="button">Generate links</button>
           <a class="btn ghost" id="exportBtn" href="#" hidden>Export links as CSV</a>
         </div>
+        <p class="hint mt">Each person chooses their own <strong>secret code</strong> when they draw, and needs it to see their result again. <strong>Reset link</strong> replaces a lost or leaked link (code and result stay the same). <strong>Reset code</strong> is only for someone who forgot their code.</p>
       </section>
 
       <section class="card">
         <h2>Event details</h2>
         <form id="eventForm" autocomplete="off">
           <label for="evT">Title</label><input id="evT" type="text" maxlength="80" required>
-          <label for="evB">Budget <span class="opt">(optional)</span></label><input id="evB" type="text" maxlength="40">
           <label for="evM">Message or date <span class="opt">(optional)</span></label><textarea id="evM" maxlength="500"></textarea>
+          <p class="hint">Shown to everyone on their page.</p>
           <div class="actions"><button class="btn green" type="submit">Save details</button></div>
         </form>
       </section>
 
       <section class="card">
-        <h2>Your admin link</h2>
-        <p class="hint">Anyone with this link can manage the event. Bookmark it – there's no password to recover.</p>
+        <h2>Your admin link and password</h2>
+        <p class="hint">Anyone with this link <em>and</em> the admin password can manage the event. There is no password recovery.</p>
         <div class="linkbox"><code id="adminUrl"></code><button class="btn small" id="copyAdmin" type="button">Copy</button></div>
+        <details id="pwBox">
+          <summary>Change admin password</summary>
+          <form id="pwForm" autocomplete="off">
+            <label for="pwCur">Current password</label><input id="pwCur" type="password" maxlength="200" required autocomplete="current-password">
+            <label for="pwNew">New password (at least 6 characters)</label><input id="pwNew" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
+            <div class="actions"><button class="btn green" type="submit">Change password</button></div>
+          </form>
+        </details>
+        <div class="actions"><button class="btn ghost" id="logoutBtn" type="button">Sign out</button></div>
       </section>
 
       <section class="card danger">
@@ -124,12 +157,12 @@
     </div>
   </main>
 
+  <footer class="footer note" id="aFooter" hidden>Keep the admin link private. It grants full control of this event.</footer>
+
   <dialog id="editDlg">
     <form id="editForm" method="dialog" autocomplete="off">
       <h2>Edit participant</h2>
       <label for="edName">Name</label><input id="edName" type="text" maxlength="60" required>
-      <label for="edEmail">Email <span class="opt">(optional)</span></label><input id="edEmail" type="email" maxlength="120">
-      <label for="edPhone">Phone <span class="opt">(optional)</span></label><input id="edPhone" type="tel" maxlength="30">
       <div class="actions">
         <button class="btn green" type="submit" id="edSave" value="save">Save</button>
         <button class="btn ghost" type="button" id="edCancel">Cancel</button>

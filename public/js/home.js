@@ -15,6 +15,8 @@
   }
   showMine();
 
+  $('#showPw').addEventListener('change', (e) => { $('#adminPassword').type = e.target.checked ? 'text' : 'password'; });
+
   $('#createForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const btn = $('#createBtn');
@@ -22,11 +24,9 @@
     try {
       const r = await api('POST', '/api/events', {
         title: $('#title').value,
-        budget: $('#budget').value,
         message: $('#message').value,
         organizerName: $('#orgName').value,
-        organizerEmail: $('#orgEmail').value,
-        organizerPhone: $('#orgPhone').value,
+        adminPassword: $('#adminPassword').value,
         code: $('#code').value,
       });
       write([{ title: $('#title').value.trim(), path: r.adminPath }, ...read()]);

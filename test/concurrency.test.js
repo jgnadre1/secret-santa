@@ -70,9 +70,9 @@ test('two server processes on one database: 40 concurrent draws, still a perfect
   const root = path.join(__dirname, '..');
   const ports = [41731, 41732];
   const code = `const {createApp}=require(${JSON.stringify(path.join(root, 'server/app.js'))});
-    createApp({rateLimits:{apiPerMinute:1e9,drawPerMinute:1e9,failuresPer10Min:1e9,createPerHour:1e9}}).listen(Number(process.env.PORT),'127.0.0.1',()=>console.log('up'));`;
+    createApp({rateLimits:{apiPerMinute:1e9,drawPerMinute:1e9,failuresPer10Min:1e9,loginFailuresPer10Min:1e9,createPerHour:1e9}}).listen(Number(process.env.PORT),'127.0.0.1',()=>console.log('up'));`;
   const procs = ports.map((port) => spawn(process.execPath, ['-e', code], {
-    env: { ...process.env, PORT: String(port), DATABASE_URL: DB_URL, DB_SCHEMA: schema }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, PORT: String(port), DATABASE_URL: DB_URL, DB_SCHEMA: schema, SCRYPT_COST: '1024' }, stdio: ['ignore', 'pipe', 'inherit'],
   }));
   try {
     await Promise.all(procs.map((p) => new Promise((res, rej) => { p.stdout.once('data', res); p.once('error', rej); p.once('exit', () => rej(new Error('server exited early'))); })));
@@ -83,14 +83,14 @@ test('two server processes on one database: 40 concurrent draws, still a perfect
       const people = await ev.people();
       const results = new Map();
       await Promise.all(names.map(async (n, i) => {
-        const r = await call(urls[i % 2], 'POST', `/api/p/${people[n].token}/draw`);
+        const r = await call(urls[i % 2], 'POST', `/api/p/${people[n].token}/draw`, { code: 'code-' + n });
         assert.equal(r.status, 200, r.text);
         results.set(n, r.json.result);
       }));
       assertValidDraw(assert, results, names);
       // refreshing through the *other* process gives the same answers
       for (const [i, n] of names.entries()) {
-        const v = await call(urls[(i + 1) % 2], 'GET', `/api/p/${people[n].token}`);
+        const v = await call(urls[(i + 1) % 2], 'POST', `/api/p/${people[n].token}/unlock`, { code: 'code-' + n });
         assert.equal(v.json.result, results.get(n));
       }
     }

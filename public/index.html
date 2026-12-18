@@ -23,28 +23,24 @@
         <label for="title">Event title</label>
         <input id="title" type="text" maxlength="80" required placeholder="Christmas Gifts 2026">
 
-        <div class="row">
-          <div>
-            <label for="budget">Budget <span class="opt">(optional)</span></label>
-            <input id="budget" type="text" maxlength="40" placeholder="€20">
-          </div>
-        </div>
-
         <label for="message">Message or date <span class="opt">(optional)</span></label>
         <textarea id="message" maxlength="500" placeholder="Gift exchange on Dec 24 at Sam's place!"></textarea>
+        <p class="hint">Shown to everyone on their page.</p>
 
         <h3>You, the organizer</h3>
         <p class="hint">You take part in the draw like everyone else and get your own personal link. The admin page never shows who drew whom.</p>
         <label for="orgName">Your name</label>
         <input id="orgName" type="text" maxlength="60" required>
-        <div class="row">
-          <div><label for="orgEmail">Email <span class="opt">(optional)</span></label><input id="orgEmail" type="email" maxlength="120"></div>
-          <div><label for="orgPhone">Phone <span class="opt">(optional)</span></label><input id="orgPhone" type="tel" maxlength="30"></div>
-        </div>
+
+        <label for="adminPassword">Admin password</label>
+        <input id="adminPassword" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
+        <label class="check left"><input type="checkbox" id="showPw"> Show password</label>
+        <p class="hint">At least 6 characters. You will need it every time you open your admin link. <strong>It cannot be recovered</strong> if you forget it, so choose one you will remember.</p>
 
         <div id="codeBox" hidden>
-          <label for="code">Access code</label>
+          <label for="code">Site code</label>
           <input id="code" type="password" autocomplete="off">
+          <p class="hint">Needed only to create an event on this site.</p>
         </div>
 
         <div class="spacer"></div>

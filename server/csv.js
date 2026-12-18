@@ -1,5 +1,5 @@
 'use strict';
-const { LIMITS, HttpError, cleanName, nameKey, cleanEmail, cleanPhone } = require('./util');
+const { LIMITS, HttpError, cleanName, nameKey } = require('./util');
 
 const NAME_HEADERS = new Set(['name', 'names', 'nom', 'nombre', 'nome', 'participant', 'full name', 'fullname']);
 const EMAIL_HEADERS = new Set(['email', 'e-mail', 'mail', 'email address']);
@@ -49,9 +49,9 @@ function parseRecords(text, delim) {
 }
 
 /**
- * Parse CSV text into [{name, email, phone}] (raw, not yet validated).
- * Accepts a header row (name required; email, phone optional, any order) or a headerless file
- * (single column of names, or positional name,email,phone).
+ * Parse CSV text into [{name}] (raw, not yet validated).
+ * Only the name is used. Accepts a header row (a "name" column, any position) or a headerless file
+ * (the first column holds the names). Any other columns in the file are ignored.
  */
 function parseCsv(text) {
   if (typeof text !== 'string') throw new HttpError(400, 'bad_request', 'Missing CSV text.');
@@ -64,23 +64,17 @@ function parseCsv(text) {
   const delimiter = detectDelimiter(text);
   const records = parseRecords(text, delimiter);
 
-  let nameCol = 0, emailCol = 1, phoneCol = 2;
+  let nameCol = 0;
   let hasHeader = false;
   const first = (records[0] || []).map((c) => c.trim().toLowerCase());
   const looksLikeHeader = first.some((c) => NAME_HEADERS.has(c) || EMAIL_HEADERS.has(c) || PHONE_HEADERS.has(c));
   if (looksLikeHeader) {
     hasHeader = true;
     nameCol = first.findIndex((c) => NAME_HEADERS.has(c));
-    emailCol = first.findIndex((c) => EMAIL_HEADERS.has(c));
-    phoneCol = first.findIndex((c) => PHONE_HEADERS.has(c));
     if (nameCol === -1) throw new HttpError(400, 'no_name_column', 'The header row needs a "name" column.');
     records.shift();
   }
-  const rows = records.map((r) => ({
-    name: r[nameCol] ?? '',
-    email: emailCol >= 0 ? r[emailCol] ?? '' : '',
-    phone: phoneCol >= 0 ? r[phoneCol] ?? '' : '',
-  }));
+  const rows = records.map((r) => ({ name: r[nameCol] ?? '' }));
   return { rows, hasHeader, delimiter };
 }
 
@@ -97,8 +91,6 @@ function validateRows(rows, existingKeys, existingCount) {
   return rows.map((raw, i) => {
     const rowNo = i + 1;
     const name = cleanName(raw && raw.name);
-    const email = cleanEmail(raw && raw.email);
-    const phone = cleanPhone(raw && raw.phone);
     const issues = [];
     let skip = false;
     const fail = (code, message) => { skip = true; issues.push({ code, message, level: 'error' }); };
@@ -118,9 +110,7 @@ function validateRows(rows, existingKeys, existingCount) {
         room--;
       }
     }
-    if (email.invalid) issues.push({ code: 'bad_email', message: 'Invalid email – it will be ignored.', level: 'warn' });
-    if (phone.invalid) issues.push({ code: 'bad_phone', message: 'Invalid phone – it will be ignored.', level: 'warn' });
-    return { row: rowNo, name, email: email.value, phone: phone.value, status: skip ? 'skip' : 'ok', issues };
+    return { row: rowNo, name, status: skip ? 'skip' : 'ok', issues };
   });
 }
 
@@ -135,12 +125,6 @@ function toCsv(rows) {
   return '\ufeff' + rows.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
 }
 
-const TEMPLATE = toCsv([
-  ['name', 'email', 'phone'],
-  ['Alex R.', 'alex@example.com', '+33612345678'],
-  ['Alex M.', '', ''],
-  ['María José', '', ''],
-  ['Zoë 🎅', '', ''],
-]);
+const TEMPLATE = toCsv([['name'], ['Alex R.'], ['Alex M.'], ['María José'], ['Zoë 🎅']]);
 
 module.exports = { parseCsv, validateRows, toCsv, TEMPLATE };

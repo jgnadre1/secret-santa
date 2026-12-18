@@ -7,10 +7,13 @@ const LIMITS = {
   maxCsvRows: 2000,
   nameMax: 60,
   titleMax: 80,
-  budgetMax: 40,
   messageMax: 500,
-  emailMax: 120,
-  phoneMax: 30,
+  codeMin: 4, // participant secret code
+  codeMax: 64,
+  passwordMin: 6, // admin password
+  passwordMax: 100,
+  maxFails: 5, // wrong codes / passwords before a lock
+  lockMinutes: 15,
 };
 
 // 24 random bytes -> 32 URL-safe characters (192 bits). Never sequential, never guessable.
@@ -36,15 +39,11 @@ function nameKey(name) {
 function cleanText(s, max) {
   return String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max);
 }
-function cleanEmail(s) {
-  const v = cleanText(s, LIMITS.emailMax);
-  if (!v) return { value: '', invalid: false };
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? { value: v, invalid: false } : { value: '', invalid: true };
-}
-function cleanPhone(s) {
-  const v = cleanText(s, LIMITS.phoneMax);
-  if (!v) return { value: '', invalid: false };
-  return /^[+()\d][\d\s().\-]{4,}$/.test(v) ? { value: v, invalid: false } : { value: '', invalid: true };
+// Secret codes / passwords: normalised and trimmed; returns null when the length is out of range.
+function cleanSecret(value, min, max) {
+  const v = String(value ?? '').normalize('NFKC').trim();
+  const len = [...v].length;
+  return len >= min && len <= max ? v : null;
 }
 
 class HttpError extends Error {
@@ -55,4 +54,4 @@ class HttpError extends Error {
   }
 }
 
-module.exports = { LIMITS, newToken, TOKEN_RE, cleanName, nameKey, cleanText, cleanEmail, cleanPhone, HttpError };
+module.exports = { LIMITS, newToken, TOKEN_RE, cleanName, nameKey, cleanText, cleanSecret, HttpError };

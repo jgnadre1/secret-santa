@@ -5,6 +5,14 @@
   let state = null;
   let formsFilled = false;
 
+  // ---------- screens ----------
+  const SCREENS = ['loading', 'invalid', 'gate', 'setup', 'content'];
+  function screen(id) {
+    for (const s of SCREENS) $('#' + s).hidden = s !== id;
+    $('#aFooter').hidden = ['loading', 'invalid'].includes(id);
+    if (id !== 'content') { $('#evTitle').textContent = '🎄 Organizer'; }
+  }
+
   // ---------- data ----------
   async function act(method, path, body, okMsg) {
     try {
@@ -14,43 +22,84 @@
       if (okMsg) toast(okMsg);
       return r || {};
     } catch (e) {
-      if (e.status === 404 && /invalid_link/.test(e.code || '')) { showInvalid(); return null; }
+      if (e.status === 401) { await start(); return null; } // session expired: back to the password screen
+      if (e.status === 404 && /invalid_link/.test(e.code || '')) { screen('invalid'); return null; }
       toast(e.message, 'error');
       return null;
     }
   }
-  function showInvalid() { for (const s of ['loading', 'content']) $('#' + s).hidden = true; $('#invalid').hidden = false; }
 
-  async function load() {
+  async function loadState() {
+    state = await api('GET', base + '/');
+    screen('content');
+    render();
+  }
+
+  async function start() {
     try {
-      state = await api('GET', base + '/');
-      $('#loading').hidden = true;
-      $('#content').hidden = false;
-      render();
+      const st = await api('GET', base + '/status');
+      if (st.needsSetup) { screen('setup'); return; }
+      if (!st.authenticated) { screen('gate'); $('#loginPw').focus(); return; }
+      await loadState();
       if (new URLSearchParams(location.search).get('new')) {
         history.replaceState(null, '', location.pathname);
         $('#newBanner').replaceChildren(h('div', { class: 'banner info' },
           h('strong', {}, '🎉 Event created! '),
-          'Bookmark this page – its link is your only way back in. Next: add participants, then generate the links.'));
+          'Bookmark this page – its link plus your admin password are your only way back in. Next: add participants, then generate the links.'));
       }
     } catch (e) {
-      if (e.status === 404) showInvalid(); else { $('#loading').textContent = e.message; }
+      if (e.status === 404 || e.status === 401) screen('invalid');
+      else { $('#loading').hidden = false; $('#loading').textContent = e.message; }
     }
   }
+
+  // ---------- login / setup / sign out ----------
+  $('#showLoginPw').addEventListener('change', (e) => { $('#loginPw').type = e.target.checked ? 'text' : 'password'; });
+  $('#loginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('#loginErr').textContent = '';
+    $('#loginBtn').disabled = true;
+    try {
+      await api('POST', base + '/login', { password: $('#loginPw').value });
+      $('#loginPw').value = '';
+      await loadState();
+    } catch (e) {
+      if (e.status === 404) screen('invalid');
+      else if (e.code === 'needs_setup') screen('setup');
+      else $('#loginErr').textContent = e.message;
+    }
+    $('#loginBtn').disabled = false;
+  });
+  $('#setupForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const a = $('#setupPw').value, b = $('#setupPw2').value;
+    if (a !== b) { $('#setupErr').textContent = 'The two passwords are not the same.'; return; }
+    $('#setupErr').textContent = '';
+    try {
+      await api('POST', base + '/setup-password', { password: a });
+      $('#setupPw').value = ''; $('#setupPw2').value = '';
+      await loadState();
+    } catch (e) { $('#setupErr').textContent = e.message; }
+  });
+  $('#logoutBtn').addEventListener('click', async () => {
+    try { await api('POST', base + '/logout', {}); } catch (e) { /* ignore */ }
+    state = null;
+    location.reload();
+  });
+  $('#pwForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const r = await act('POST', '/password', { current: $('#pwCur').value, next: $('#pwNew').value }, 'Password changed');
+    if (r) { ev.target.reset(); $('#pwBox').open = false; }
+  });
 
   // ---------- rendering ----------
   const byId = (id) => state.participants.find((p) => p.id === id);
 
   function whatsappHref(p) {
     const link = location.origin + p.linkPath;
-    const ev = state.event;
-    const text = `🎅 Hi ${p.name}! You're in "${ev.title}"${ev.budget ? ` (budget: ${ev.budget})` : ''}. ` +
-      `Tap your private link to draw your Secret Santa name – please don't share it: ${link}`;
-    // Only use the phone number when it carries a country code (leading + or 00); otherwise let the user pick the chat.
-    const raw = (p.phone || '').trim();
-    let digits = '';
-    if (/^(\+|00)/.test(raw)) digits = raw.replace(/\D/g, '').replace(/^00/, '');
-    return `https://wa.me/${digits.length >= 8 ? digits : ''}?text=${encodeURIComponent(text)}`;
+    const text = `🎅 Hi ${p.name}! You're in "${state.event.title}". ` +
+      `Tap your private link to draw your Secret Santa name (you'll choose a secret code first) – please don't share it: ${link}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 
   function linkActions(p) {
@@ -66,15 +115,21 @@
           await act('POST', `/participants/${p.id}/reset-link`, undefined, 'New link created');
         },
       }, 'Reset link'),
+      p.hasDrawn ? h('button', {
+        class: 'btn small ghost', type: 'button',
+        onclick: async () => {
+          if (!confirm(`Reset the secret code of ${p.name}?\n\nUse this only if they forgot their code. Whoever opens this person's link next will choose a new code and see their result. Only send the link to that person.`)) return;
+          await act('POST', `/participants/${p.id}/reset-code`, undefined, 'Code reset');
+        },
+      }, 'Reset code') : null,
     ];
   }
 
   function personRow(p) {
     const locked = state.event.locked;
-    const contact = [p.email, p.phone].filter(Boolean).join(' · ');
     return h('div', { class: 'person' },
       h('div', { class: 'top' },
-        h('div', {}, h('div', { class: 'nm' }, p.name, p.isOrganizer ? ' 🎅 (you)' : ''), contact ? h('div', { class: 'contact' }, contact) : null),
+        h('div', {}, h('div', { class: 'nm' }, p.name, p.isOrganizer ? ' 🎅 (you)' : '', p.codeReset ? h('span', { class: 'badge' }, '🔑 code reset') : null)),
         h('span', { class: 'chip ' + (p.hasDrawn ? 'yes' : 'no') }, p.hasDrawn ? '✅ Drawn' : '⏳ Not yet')),
       h('div', { class: 'actions' },
         ...linkActions(p),
@@ -89,6 +144,8 @@
     const s = state;
     $('#evTitle').textContent = '🎄 ' + s.event.title;
     document.title = s.event.title + ' · Organizer';
+    $('#eventMsg').textContent = s.event.message;
+    $('#eventMsg').hidden = !s.event.message;
     $('#adminUrl').textContent = location.origin + location.pathname;
 
     // progress
@@ -151,7 +208,7 @@
 
     // forms: fill once so we never overwrite what the user is typing
     if (!formsFilled) {
-      $('#evT').value = s.event.title; $('#evB').value = s.event.budget; $('#evM').value = s.event.message;
+      $('#evT').value = s.event.title; $('#evM').value = s.event.message;
       formsFilled = true;
     }
   }
@@ -160,20 +217,20 @@
   let editingId = null;
   function openEdit(p) {
     editingId = p.id;
-    $('#edName').value = p.name; $('#edEmail').value = p.email; $('#edPhone').value = p.phone;
+    $('#edName').value = p.name;
     $('#editDlg').showModal();
   }
   $('#edCancel').addEventListener('click', () => $('#editDlg').close());
   $('#editForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const r = await act('PATCH', `/participants/${editingId}`, { name: $('#edName').value, email: $('#edEmail').value, phone: $('#edPhone').value }, 'Saved');
+    const r = await act('PATCH', `/participants/${editingId}`, { name: $('#edName').value }, 'Saved');
     if (r) $('#editDlg').close();
   });
 
   // ---------- forms ----------
   $('#addForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const r = await act('POST', '/participants', { name: $('#addName').value, email: $('#addEmail').value, phone: $('#addPhone').value }, 'Added');
+    const r = await act('POST', '/participants', { name: $('#addName').value }, 'Added');
     if (r) { ev.target.reset(); $('#addName').focus(); }
   });
   $('#exclForm').addEventListener('submit', async (ev) => {
@@ -184,7 +241,7 @@
   $('#genBtn').addEventListener('click', () => act('POST', '/links/generate', undefined, 'Links generated'));
   $('#eventForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    await act('PATCH', '/event', { title: $('#evT').value, budget: $('#evB').value, message: $('#evM').value }, 'Details saved');
+    await act('PATCH', '/event', { title: $('#evT').value, message: $('#evM').value }, 'Details saved');
   });
   $('#copyAdmin').addEventListener('click', async () => toast((await copyText(location.origin + location.pathname)) ? 'Admin link copied' : 'Could not copy'));
   $('#deleteBtn').addEventListener('click', async () => {
@@ -195,7 +252,7 @@
   });
 
   // ---------- CSV import: preview -> fix -> confirm ----------
-  let csvRows = []; // [{name,email,phone}] being edited
+  let csvRows = []; // [{name}] being edited
   let csvResult = []; // validation results, same order as csvRows
 
   function decodeBytes(buf) {
@@ -213,7 +270,7 @@
     try {
       const { text, note } = decodeBytes(await file.arrayBuffer());
       const r = await api('POST', base + '/csv/preview', { text });
-      csvRows = r.rows.map(({ name, email, phone }) => ({ name, email, phone }));
+      csvRows = r.rows.map(({ name }) => ({ name }));
       csvResult = r.rows;
       renderCsv(note);
     } catch (e) {
@@ -242,7 +299,7 @@
     $('#csvConfirm').disabled = ok === 0;
     $('#csvDropBad').hidden = skipped === 0;
 
-    const head = h('thead', {}, h('tr', {}, ...['#', 'Name', 'Email', 'Phone', 'Status', ''].map((t) => h('th', {}, t))));
+    const head = h('thead', {}, h('tr', {}, ...['#', 'Name', 'Status', ''].map((t) => h('th', {}, t))));
     const body = h('tbody', {}, ...csvResult.map((r, i) => {
       const field = (key, type) => h('input', {
         type, value: csvRows[i][key], 'aria-label': key + ' row ' + (i + 1),
@@ -252,8 +309,6 @@
       return h('tr', { class: r.status === 'skip' ? 'row-error' : warn ? 'row-warn' : '' },
         h('td', {}, String(i + 1)),
         h('td', {}, field('name', 'text')),
-        h('td', {}, field('email', 'text')),
-        h('td', {}, field('phone', 'text')),
         h('td', {}, h('span', { class: 'chip ' + (r.status === 'skip' ? 'err' : 'ok') }, r.status === 'skip' ? 'Skipped' : 'OK'),
           ...r.issues.map((x) => h('div', { class: 'issue' + (x.level === 'warn' ? ' warn' : '') }, x.message))),
         h('td', {}, h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Remove row ' + (i + 1), onclick: () => { csvRows.splice(i, 1); revalidate(); } }, '✕')));
@@ -275,5 +330,5 @@
     }
   });
 
-  load();
+  start();
 })();

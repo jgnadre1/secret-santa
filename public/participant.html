@@ -23,27 +23,68 @@
       <p>It may have been copied incompletely or replaced by a newer one. Please ask your organizer to send you your personal link again.</p>
     </div>
 
+    <!-- The organizer's message / date, shown on every state below -->
+    <div class="meta msg" id="eventMsg" hidden></div>
+
+    <!-- 1. Not drawn yet: choose a secret code and draw -->
     <div id="ready" class="card center" hidden>
       <div class="hero-emoji">🎅</div>
-      <h2 id="hi"></h2>
-      <div class="meta" id="meta" hidden></div>
-      <button class="btn big" id="drawBtn" type="button">Draw my name</button>
-      <p class="hint" id="drawNote">One draw only – your result is saved and nobody else can see it.</p>
+      <h2 id="hiReady"></h2>
+      <form id="drawForm" class="left" autocomplete="off">
+        <label for="drawCode">Choose a secret code</label>
+        <input id="drawCode" type="password" minlength="4" maxlength="64" required autocomplete="new-password">
+        <label for="drawCode2">Type it again</label>
+        <input id="drawCode2" type="password" minlength="4" maxlength="64" required autocomplete="new-password">
+        <label class="check left"><input type="checkbox" class="showcode"> Show code</label>
+        <p class="hint">At least 4 characters. You'll need this code each time you reopen your link, so nobody else can see your result. Write it down!</p>
+        <button class="btn big" id="drawBtn" type="submit">Draw my name</button>
+        <p class="errtext" id="drawErr" role="alert"></p>
+      </form>
     </div>
 
+    <!-- 2. Already drawn: enter the code to see the result -->
+    <div id="unlock" class="card center" hidden>
+      <div class="hero-emoji">🔐</div>
+      <h2 id="hiUnlock"></h2>
+      <form id="unlockForm" class="left" autocomplete="off">
+        <label for="unlockCode">Secret code</label>
+        <input id="unlockCode" type="password" maxlength="64" required autocomplete="off">
+        <label class="check left"><input type="checkbox" class="showcode"> Show code</label>
+        <button class="btn block" type="submit" id="unlockBtn">Show my match</button>
+        <p class="errtext" id="unlockErr" role="alert"></p>
+      </form>
+    </div>
+
+    <!-- 3. Drawn, but the organizer reset the forgotten code: choose a new one -->
+    <div id="setcode" class="card center" hidden>
+      <div class="hero-emoji">🔑</div>
+      <h2 id="hiSet"></h2>
+      <p class="hint">Your organizer reset your secret code. Choose a new one to see your match.</p>
+      <form id="setForm" class="left" autocomplete="off">
+        <label for="setCode">New secret code</label>
+        <input id="setCode" type="password" minlength="4" maxlength="64" required autocomplete="new-password">
+        <label for="setCode2">Type it again</label>
+        <input id="setCode2" type="password" minlength="4" maxlength="64" required autocomplete="new-password">
+        <label class="check left"><input type="checkbox" class="showcode"> Show code</label>
+        <button class="btn block" type="submit" id="setBtn">Save code and show my match</button>
+        <p class="errtext" id="setErr" role="alert"></p>
+      </form>
+    </div>
+
+    <!-- 4. Result -->
     <div id="result" class="card center" hidden>
-      <h2 id="resultHead">Your Secret Santa match</h2>
-      <div class="meta" id="meta2" hidden></div>
-      <button class="flip" id="flip" type="button" aria-label="Tap to reveal your match">
+      <h2 id="hiResult"></h2>
+      <button class="flip" id="flip" type="button" aria-label="Your match">
         <div class="flip-inner">
           <div class="face front"><div class="q">🎁</div><div>Tap to reveal</div></div>
           <div class="face back"><div class="label">You are the Secret Santa of</div><div class="who" id="who"></div></div>
         </div>
       </button>
-      <p class="hint" id="shh">Shh! Keep it a secret until gift day 🤫</p>
-      <label class="check" id="boughtBox"><input type="checkbox" id="bought"> I've bought the gift 🎁</label>
+      <p class="hint">Shh! Keep it a secret until gift day 🤫</p>
     </div>
   </main>
+
+  <footer class="footer" id="pFooter" hidden>Keep your result secret. You can reopen this link to see it again.</footer>
 
   <script src="/js/common.js"></script>
   <script src="/js/participant.js"></script>
